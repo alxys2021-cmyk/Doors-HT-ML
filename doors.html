@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Таинственная дверь · интерактивная сцена</title>
+  <style>
+    /* ===== БАЗОВЫЕ СБРОСЫ ===== */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none; /* чтобы клики не выделяли текст */
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0b0a0c;
+      font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      cursor: default;
+      /* Мягкая виньетка на весь экран */
+      position: relative;
+    }
+
+    /* Виньетка + тёплый оттенок */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at 50% 45%, transparent 40%, rgba(0, 0, 0, 0.6) 85%, #000 100%);
+      z-index: 20;
+    }
+
+    /* ===== ОСНОВНАЯ СЦЕНА ===== */
+    .scene {
+      position: relative;
+      width: 100%;
+      max-width: 1000px;
+      height: 100vh;
+      max-height: 850px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 1200px;
+      perspective-origin: 50% 45%;
+      /* Тёмный фон с лёгким градиентом */
+      background: radial-gradient(ellipse at 50% 30%, #1e1b1f 0%, #0d0b0e 70%, #050405 100%);
+      box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.9);
+      transition: background 0.8s ease;
+    }
+
+    /* Лёгкое свечение при открытой двери (меняется через JS) */
+    .scene.open-glow {
+      background: radial-gradient(ellipse at 50% 30%, #2a2226 0%, #100e11 70%, #050405 100%);
+    }
+
+    /* ===== ДВЕРНОЙ ПРОЁМ (светящаяся область за дверью) ===== */
+    .doorway {
+      position: relative;
+      width: min(70vw, 420px);
+      height: min(80vh, 620px);
+      max-height: 720px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      transform-style: preserve-3d;
+    }
+
+    /* Светящийся проём (виден, когда дверь открыта) */
+    .light-portal {
+      position: absolute;
+      bottom: 0;
+      width: 88%;
+      height: 90%;
+      background: radial-gradient(ellipse at 50% 40%, #ffddb0 0%, #f0b87a 20%, #b87a3a 45%, #3a2a1a 100%);
+      border-radius: 8px 8px 0 0;
+      box-shadow: 
+        0 0 80px 20px rgba(255, 180, 90, 0.6),
+        0 0 160px 40px rgba(255, 140, 60, 0.35),
+        inset 0 0 80px rgba(255, 220, 150, 0.5);
+      opacity: 0;
+      transition: opacity 1s cubic-bezier(0.23, 1, 0.32, 1);
+      z-index: 1;
+      overflow: hidden;
+    }
+
+    /* Частицы пылинок внутри проёма (canvas будет поверх) */
+    .light-portal canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      opacity: 0.9;
+      mix-blend-mode: screen;
+    }
+
+    /* Туман / дымка в проёме */
+    .fog {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 60%, rgba(255, 235, 200, 0.35), transparent 70%);
+      filter: blur(18px);
+      animation: fogPulse 5s ease-in-out infinite alternate;
+    }
+
+    @keyframes fogPulse {
+      0% { opacity: 0.4; transform: scale(1); }
+      100% { opacity: 0.85; transform: scale(1.06); }
+    }
+
+    /* ===== ДВЕРНАЯ КОРОБКА (РАМА) ===== */
+    .door-frame {
+      position: absolute;
+      bottom: 0;
+      width: 96%;
+      height: 96%;
+      border: 16px solid #2a2220;
+      border-bottom: none;
+      border-radius: 12px 12px 0 0;
+      box-shadow: 
+        0 0 0 2px #3e3532,
+        0 0 25px rgba(0, 0, 0, 0.9),
+        inset 0 0 20px rgba(0, 0, 0, 0.8),
+        0 0 60px rgba(255, 200, 120, 0.08);
+      background: linear-gradient(145deg, #221c19, #151110);
+      z-index: 5;
+      pointer-events: none;
+      /* Дополнительная тень для объёма */
+      transform: translateZ(1px);
+    }
+
+    /* Верхняя перекладина рамы */
+    .door-frame::before {
+      content: '';
+      position: absolute;
+      top: -18px;
+      left: -10px;
+      right: -10px;
+      height: 22px;
+      background: linear-gradient(180deg, #3a322f, #1e1816);
+      border-radius: 6px 6px 0 0;
+      box-shadow: 0 -4px 15px rgba(0, 0, 0, 0.8), inset 0 1px 2px rgba(255, 220, 180, 0.15);
+    }
+
+    /* Боковые косяки с текстурой */
+    .door-frame::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -12px;
+      width: 12px;
+      background: linear-gradient(90deg, #2e2825, #1a1513);
+      border-radius: 4px 0 0 4px;
+      box-shadow: inset -2px 0 6px rgba(0, 0, 0, 0.8);
+    }
+
+    /* ===== ДВЕРНОЕ ПОЛОТНО (3D-трансформация) ===== */
+    .door {
+      position: absolute;
+      bottom: 0;
+      width: 88%;
+      height: 90%;
+      background: 
+        /* Текстура дерева + градиент */
+        repeating-linear-gradient(45deg, rgba(60, 42, 30, 0.08) 0px, rgba(60, 42, 30, 0.08) 4px, transparent 4px, transparent 12px),
+        linear-gradient(180deg, #4e3828 0%, #3d2c1e 30%, #2e1f14 70%, #1e140c 100%);
+      border-radius: 4px 4px 0 0;
+      transform-origin: left center;
+      transform-style: preserve-3d;
+      transition: transform 1s cubic-bezier(0.23, 1, 0.32, 1);
+      box-shadow: 
+        0 0 0 1px #5a4532,
+        0 0 30px rgba(0, 0, 0, 0.9),
+        5px 5px 25px rgba(0, 0, 0, 0.7),
+        inset 0 0 30px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+      z-index: 10;
+      /* Лёгкий блик на поверхности */
+      position: relative;
+    }
+
+    /* Блик на полотне */
+    .door::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(125deg, rgba(255, 220, 170, 0.12) 0%, transparent 40%, rgba(0, 0, 0, 0.1) 80%);
+      border-radius: 4px 4px 0 0;
+      pointer-events: none;
+      opacity: 0.8;
+      transition: opacity 0.6s ease;
+    }
+
+    /* При открытии полотно поворачивается */
+    .door.open {
+      transform: rotateY(-78deg);
+      box-shadow: 
+        0 0 0 1px #5a4532,
+        -10px 10px 40px rgba(0, 0, 0, 0.8),
+        inset 0 0 30px rgba(0, 0, 0, 0.6);
+    }
+
+    /* При открытии блик становится менее заметным */
+    .door.open::after {
+      opacity: 0.3;
+    }
+
+    /* ===== ДЕКОРАТИВНЫЕ ПАНЕЛИ (ФИЛЁНКИ) ===== */
+    .panel {
+      position: absolute;
+      background: 
+        linear-gradient(135deg, rgba(90, 65, 45, 0.4), rgba(30, 20, 12, 0.6)),
+        repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0px, rgba(0, 0, 0, 0.05) 2px, transparent 2px, transparent 6px);
+      border-radius: 4px;
+      box-shadow: 
+        inset 0 0 8px rgba(0, 0, 0, 0.8),
+        0 1px 0 rgba(180, 140, 100, 0.15),
+        inset 0 0 2px rgba(180, 140, 100, 0.2);
+      transition: all 0.8s ease;
+    }
+
+    /* Верхняя панель */
+    .panel-1 {
+      top: 8%;
+      left: 12%;
+      width: 76%;
+      height: 32%;
+    }
+
+    /* Нижняя панель */
+    .panel-2 {
+      bottom: 10%;
+      left: 12%;
+      width: 76%;
+      height: 40%;
+    }
+
+    /* Центральная узкая вставка */
+    .panel-mid {
+      top: 44%;
+      left: 12%;
+      width: 76%;
+      height: 10%;
+    }
+
+    /* ===== РУЧКА ДВЕРИ ===== */
+    .handle {
+      position: absolute;
+      top: 48%;
+      right: 8%;
+      width: 18px;
+      height: 60px;
+      background: linear-gradient(90deg, #b8a38a, #6b5a48, #3d3025);
+      border-radius: 10px;
+      box-shadow: 
+        0 4px 12px rgba(0, 0, 0, 0.8),
+        inset 0 1px 3px rgba(255, 240, 200, 0.5),
+        inset 0 -2px 5px rgba(0, 0, 0, 0.7),
+        0 0 0 1px #2a221c;
+      cursor: pointer;
+      transform-origin: center center;
+      transition: transform 0.6s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.5s ease;
+      z-index: 20;
+    }
+
+    /* Блик на ручке */
+    .handle::before {
+      content: '';
+      position: absolute;
+      top: 6px;
+      left: 2px;
+      width: 5px;
+      height: 20px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), transparent);
+      border-radius: 4px;
+      opacity: 0.6;
+      transition: opacity 0.4s;
+    }
+
+    /* При открытой двери ручка поворачивается */
+    .door.open .handle {
+      transform: rotate(35deg);
+      box-shadow: 
+        0 6px 18px rgba(0, 0, 0, 0.9),
+        inset 0 1px 5px rgba(255, 240, 200, 0.3),
+        inset 0 -2px 8px rgba(0, 0, 0, 0.9),
+        0 0 0 1px #2a221c;
+    }
+
+    /* ===== ПЕТЛИ ===== */
+    .hinge {
+      position: absolute;
+      left: -6px;
+      width: 12px;
+      height: 28px;
+      background: linear-gradient(90deg, #5a4a3a, #2a2018);
+      border-radius: 4px;
+      box-shadow: 
+        0 0 8px rgba(0, 0, 0, 0.8),
+        inset 0 1px 2px rgba(255, 220, 180, 0.3);
+      z-index: 15;
+    }
+
+    .hinge-top { top: 12%; }
+    .hinge-bottom { bottom: 12%; }
+
+    /* ===== ПОДСКАЗКА ===== */
+    .hint {
+      position: fixed;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(230, 210, 180, 0.7);
+      font-size: 14px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      font-weight: 300;
+      background: rgba(10, 8, 8, 0.55);
+      padding: 10px 26px;
+      border-radius: 40px;
+      border: 1px solid rgba(200, 170, 120, 0.15);
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 25px rgba(0, 0, 0, 0.7);
+      transition: opacity 0.7s ease, transform 0.7s ease;
+      pointer-events: none;
+      z-index: 50;
+      animation: hintPulse 2.8s ease-in-out infinite;
+    }
+
+    @keyframes hintPulse {
+      0%, 100% { opacity: 0.55; letter-spacing: 3px; }
+      50% { opacity: 0.95; letter-spacing: 3.8px; }
+    }
+
+    .hint.hidden {
+      opacity: 0;
+      transform: translateX(-50%) translateY(10px);
+      pointer-events: none;
+    }
+
+    /* ===== АДАПТИВНОСТЬ ===== */
+    @media (max-width: 600px) {
+      .doorway {
+        width: 82vw;
+        height: 72vh;
+      }
+      .door {
+        width: 86%;
+        height: 88%;
+      }
+      .door-frame {
+        border-width: 12px;
+      }
+      .handle {
+        width: 14px;
+        height: 48px;
+        right: 6%;
+      }
+      .hint {
+        font-size: 11px;
+        padding: 8px 18px;
+        bottom: 22px;
+        letter-spacing: 2px;
+      }
+      .panel-1 { top: 7%; height: 30%; }
+      .panel-2 { bottom: 9%; height: 38%; }
+    }
+
+    @media (max-width: 400px) {
+      .doorway {
+        width: 90vw;
+        height: 66vh;
+      }
+      .handle {
+        width: 12px;
+        height: 40px;
+      }
+    }
+
+    /* Плавное появление сцены */
+    .scene {
+      animation: sceneAppear 1.8s ease-out;
+    }
+
+    @keyframes sceneAppear {
+      0% { opacity: 0; transform: scale(0.96); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="scene" id="scene">
+    <!-- Дверной проём с фоном -->
+    <div class="doorway" id="doorway">
+      
+      <!-- Светящийся проём (за дверью) -->
+      <div class="light-portal" id="lightPortal">
+        <div class="fog"></div>
+        <!-- Canvas для частиц -->
+        <canvas id="particlesCanvas"></canvas>
+      </div>
+
+      <!-- Дверная коробка -->
+      <div class="door-frame"></div>
+
+      <!-- Дверное полотно (кликабельное) -->
+      <div class="door" id="door">
+        <!-- Декоративные панели -->
+        <div class="panel panel-1"></div>
+        <div class="panel panel-mid"></div>
+        <div class="panel panel-2"></div>
+        
+        <!-- Петли -->
+        <div class="hinge hinge-top"></div>
+        <div class="hinge hinge-bottom"></div>
+        
+        <!-- Ручка -->
+        <div class="handle" id="handle"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Подсказка -->
+  <div class="hint" id="hint">✦ Нажми на дверь ✦</div>
+
+  <script>
+    (function() {
+      // ===== ЭЛЕМЕНТЫ =====
+      const door = document.getElementById('door');
+      const handle = document.getElementById('handle');
+      const hint = document.getElementById('hint');
+      const lightPortal = document.getElementById('lightPortal');
+      const scene = document.getElementById('scene');
+      const canvas = document.getElementById('particlesCanvas');
+      const ctx = canvas.getContext('2d');
+
+      // ===== СОСТОЯНИЕ =====
+      let isOpen = false;
+      let hintHidden = false;
+      let particles = [];
+      let animationId = null;
+      let audioCtx = null; // для звука
+
+      // ===== РАЗМЕР CANVAS =====
+      function resizeCanvas() {
+        const rect = lightPortal.getBoundingClientRect();
+        canvas.width = rect.width * window.devicePixelRatio;
+        canvas.height = rect.height * window.devicePixelRatio;
+        canvas.style.width = rect.width + 'px';
+        canvas.style.height = rect.height + 'px';
+        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+      }
+
+      // ===== ЧАСТИЦЫ (ПЫЛИНКИ) =====
+      class Particle {
+        constructor() {
+          this.reset();
+        }
+        reset() {
+          const w = canvas.width / window.devicePixelRatio;
+          const h = canvas.height / window.devicePixelRatio;
+          this.x = Math.random() * w;
+          this.y = Math.random() * h;
+          this.size = Math.random() * 2.5 + 0.8;
+          this.speedX = (Math.random() - 0.5) * 0.3;
+          this.speedY = (Math.random() - 0.5) * 0.2 - 0.1; // лёгкий подъём вверх
+          this.opacity = Math.random() * 0.5 + 0.2;
+          this.life = Math.random() * 200 + 100;
+          this.maxLife = this.life;
+          this.hue = 35 + Math.random() * 20; // тёплый оттенок
+        }
+        update() {
+          this.x += this.speedX;
+          this.y += this.speedY;
+          this.life--;
+          // Плавное изменение прозрачности
+          const lifeRatio = this.life / this.maxLife;
+          this.opacity = Math.sin(lifeRatio * Math.PI) * 0.6 + 0.1;
+
+          // Респавн, если вышла за пределы или жизнь кончилась
+          const w = canvas.width / window.devicePixelRatio;
+          const h = canvas.height / window.devicePixelRatio;
+          if (this.life <= 0 || this.x < -10 || this.x > w + 10 || this.y < -10 || this.y > h + 10) {
+            this.reset();
+            // Новые частицы появляются внизу или в центре
+            this.y = h * 0.7 + Math.random() * h * 0.3;
+            this.x = Math.random() * w;
+            this.opacity = 0;
+          }
+        }
+        draw() {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+          ctx.fillStyle = `hsla(${this.hue}, 80%, 70%, ${this.opacity})`;
+          ctx.shadowColor = `hsla(${this.hue}, 80%, 60%, 0.8)`;
+          ctx.shadowBlur = 12;
+          ctx.fill();
+        }
+      }
+
+      // Инициализация частиц
+      function initParticles() {
+        particles = [];
+        const count = 55; // количество пылинок
+        for (let i = 0; i < count; i++) {
+          particles.push(new Particle());
+        }
+      }
+
+      // Анимация частиц
+      function animateParticles() {
+        if (!isOpen) {
+          // Если дверь закрыта — не рисуем (экономия ресурсов), но можно и рисовать для плавности
+          // Но для простоты просто очищаем и выходим
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          animationId = requestAnimationFrame(animateParticles);
+          return;
+        }
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Рисуем частицы
+        particles.forEach(p => {
+          p.update();
+          p.draw();
+        });
+
+        animationId = requestAnimationFrame(animateParticles);
+      }
+
+      // Запуск анимации частиц (вызывается при открытии)
+      function startParticles() {
+        if (!animationId) {
+          resizeCanvas();
+          initParticles();
+          animateParticles();
+        } else {
+          // Если уже запущено — просто обновим размеры
+          resizeCanvas();
+        }
+      }
+
+      // Остановка анимации (при закрытии)
+      function stopParticles() {
+        if (animationId) {
+          cancelAnimationFrame(animationId);
+          animationId = null;
+        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // ===== ЗВУК СКРИПА (Web Audio API) =====
+      function playCreak() {
+        try {
+          // Создаём AudioContext при первом вызове
+          if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          }
+          // Если контекст в suspended — возобновляем (требование браузеров)
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+
+          const now = audioCtx.currentTime;
+
+          // === Скрип: комбинация нескольких осцилляторов с шумом ===
+          // 1. Основной "скрип" — пилообразный сигнал с низкой частотой
+          const osc1 = audioCtx.createOscillator();
+          const gain1 = audioCtx.createGain();
+          osc1.type = 'sawtooth';
+          osc1.frequency.setValueAtTime(180, now);
+          osc1.frequency.exponentialRampToValueAtTime(120, now + 0.8);
+          osc1.frequency.exponentialRampToValueAtTime(90, now + 1.6);
+          
+          // Фильтр, чтобы звук был более "деревянным"
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(350, now);
+          filter.frequency.exponentialRampToValueAtTime(200, now + 1.5);
+          filter.Q.setValueAtTime(2, now);
+          filter.Q.exponentialRampToValueAtTime(0.8, now + 1.2);
+
+          gain1.gain.setValueAtTime(0.001, now);
+          gain1.gain.linearRampToValueAtTime(0.08, now + 0.05);
+          gain1.gain.exponentialRampToValueAtTime(0.002, now + 1.8);
+
+          osc1.connect(filter);
+          filter.connect(gain1);
+          gain1.connect(audioCtx.destination);
+
+          // 2. Второй осциллятор — для характерного дребезжания
+          const osc2 = audioCtx.createOscillator();
+          const gain2 = audioCtx.createGain();
+          osc2.type = 'triangle';
+          osc2.frequency.setValueAtTime(340, now);
+          osc2.frequency.exponentialRampToValueAtTime(260, now + 1.2);
+          
+          gain2.gain.setValueAtTime(0.001, now);
+          gain2.gain.linearRampToValueAtTime(0.04, now + 0.08);
+          gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+
+          osc2.connect(gain2);
+          gain2.connect(audioCtx.destination);
+
+          // 3. Короткий "щелчок" в начале (ручка поворачивается)
+          const clickOsc = audioCtx.createOscillator();
+          const clickGain = audioCtx.createGain();
+          clickOsc.type = 'sine';
+          clickOsc.frequency.setValueAtTime(800, now);
+          clickOsc.frequency.exponentialRampToValueAtTime(400, now + 0.08);
+          
+          clickGain.gain.setValueAtTime(0.08, now);
+          clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+          
+          clickOsc.connect(clickGain);
+          clickGain.connect(audioCtx.destination);
+
+          // Запускаем все осцилляторы
+          osc1.start(now);
+          osc2.start(now);
+          clickOsc.start(now);
+
+          // Останавливаем через 1.8 секунды
+          osc1.stop(now + 1.8);
+          osc2.stop(now + 1.8);
+          clickOsc.stop(now + 0.2);
+
+        } catch (e) {
+          // Если Web Audio не поддерживается — просто игнорируем
+          console.warn('Звук недоступен:', e);
+        }
+      }
+
+      // ===== ПЕРЕКЛЮЧЕНИЕ ДВЕРИ =====
+      function toggleDoor() {
+        isOpen = !isOpen;
+
+        // Переключаем класс на двери
+        door.classList.toggle('open', isOpen);
+
+        // Светящийся проём
+        if (isOpen) {
+          lightPortal.style.opacity = '1';
+          scene.classList.add('open-glow');
+          startParticles();
+          playCreak(); // звук скрипа при открытии
+        } else {
+          lightPortal.style.opacity = '0';
+          scene.classList.remove('open-glow');
+          // Даём частицам дорисоваться, затем остановим
+          setTimeout(() => {
+            if (!isOpen) stopParticles();
+          }, 1000);
+        }
+
+        // Скрываем подсказку при первом клике
+        if (!hintHidden) {
+          hint.classList.add('hidden');
+          hintHidden = true;
+        }
+      }
+
+      // ===== ОБРАБОТЧИКИ КЛИКОВ =====
+      door.addEventListener('click', (e) => {
+        // Если клик по ручке — тоже срабатывает, но можно и отдельно
+        e.stopPropagation();
+        toggleDoor();
+      });
+
+      // Ручка тоже кликабельна (хотя событие всплывает до двери)
+      // Но для надёжности:
+      handle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleDoor();
+      });
+
+      // ===== АДАПТАЦИЯ CANVAS ПРИ РЕСАЙЗЕ =====
+      window.addEventListener('resize', () => {
+        if (isOpen) {
+          resizeCanvas();
+          // Пересоздаём частицы с новыми размерами
+          initParticles();
+        }
+      });
+
+      // ===== НАЧАЛЬНАЯ ИНИЦИАЛИЗАЦИЯ =====
+      // Устанавливаем начальное состояние проёма
+      lightPortal.style.opacity = '0';
+
+      // Инициализируем canvas (но не запускаем анимацию)
+      resizeCanvas();
+
+      // Для мобильных устройств — предотвращаем двойной тап-зум на двери
+      door.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+      }, { passive: false });
+
+      // ===== ДОПОЛНИТЕЛЬНЫЙ ЭФФЕКТ: ЛЁГКОЕ ПОКАЧИВАНИЕ СВЕТА =====
+      // Добавляем анимацию к светящемуся проёму через CSS (уже есть fogPulse)
+      // Можно добавить лёгкое мерцание для всего проёма
+      const style = document.createElement('style');
+      style.textContent = `
+        @keyframes portalFlicker {
+          0%, 100% { filter: brightness(1); }
+          30% { filter: brightness(1.08); }
+          60% { filter: brightness(0.96); }
+          80% { filter: brightness(1.04); }
+        }
+        .light-portal {
+          animation: portalFlicker 6s ease-in-out infinite;
+        }
+      `;
+      document.head.appendChild(style);
+
+      // ===== ЛОГИРОВАНИЕ ДЛЯ ОТЛАДКИ =====
+      console.log('🚪 Сцена готова! Нажми на дверь, чтобы открыть/закрыть.');
+      console.log('✨ Частицы и звук скрипа активируются при открытии.');
+    })();
+  </script>
+</body>
+</html>
